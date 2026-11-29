@@ -28,12 +28,11 @@ import { CalculatorsModal } from "@/components/CalculatorsModal";
 
 const NAV_ITEMS = [
   { href: "/", label: "Panel Principal", icon: LayoutDashboard },
-  { href: "/pacientes", label: "Pacientes", icon: Users },
-  { href: "/historias", label: "Historia Clínica", icon: FileHeart },
-  { href: "/citas", label: "Agenda y Citas", icon: CalendarDays },
-  { href: "/sesiones", label: "Sesiones Clínicas", icon: Stethoscope },
-  { href: "/recetas", label: "Recetas Médicas", icon: FileText },
-  { href: "/farmacos", label: "Vademécum", icon: Pill },
+  { href: "/pacientes", label: "Identificación", icon: Users },
+  { href: "/historias", label: "Historias", icon: FileHeart },
+  { href: "/citas", label: "Agenda", icon: CalendarDays },
+  { href: "/sesiones", label: "Bitácora", icon: Stethoscope },
+  { href: "/recetas", label: "Fármacos", icon: Pill },
   { href: "/facturacion", label: "Facturación", icon: Receipt },
   { href: "/reportes", label: "Reportes", icon: BarChart3 },
   { href: "/respaldos", label: "Respaldos", icon: HardDriveDownload },

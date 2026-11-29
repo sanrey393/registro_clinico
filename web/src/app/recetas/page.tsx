@@ -11,6 +11,8 @@ import {
   AlertTriangle,
   CalendarDays,
   Search,
+  Pill,
+  FileText,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch, downloadPdf } from "@/lib/api";
@@ -33,10 +35,13 @@ interface Farmaco {
   id?: string;
   nombre_comercial: string;
   nombre_generico: string;
+  laboratorio?: string;
+  descripcion_indicaciones?: string;
   recetacion_dosis?: string;
   contraindicaciones?: string;
   efectos_secundarios?: string;
   interacciones?: string;
+  isCustom?: boolean;
 }
 
 interface Receta {
@@ -61,17 +66,29 @@ function RecetasContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const targetPacienteId = searchParams.get("paciente_id");
+  const initialTab = searchParams.get("tab") === "catalogo" ? "catalogo" : "recetas";
 
+  const [activeTab, setActiveTab] = useState<"recetas" | "catalogo">(initialTab);
   const [recetas, setRecetas] = useState<Receta[]>([]);
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [historias, setHistorias] = useState<Historia[]>([]);
   const [farmacos, setFarmacos] = useState<Farmaco[]>([]);
 
   const [search, setSearch] = useState("");
+  const [catSearch, setCatSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [catForm, setCatForm] = useState({
+    nombre_comercial: "",
+    nombre_generico: "",
+    laboratorio: "",
+    descripcion_indicaciones: "",
+    contraindicaciones: "",
+    recetacion_dosis: "",
+  });
   const [externalResults, setExternalResults] = useState<
     Array<{ nombre_generico: string; nombre_comercial: string; presentaciones?: string[] }>
   >([]);
@@ -103,7 +120,9 @@ function RecetasContent() {
       setRecetas(rList);
       setPacientes(pList);
       setHistorias(hList);
-      setFarmacos([...(fData.base || []), ...(fData.custom || [])]);
+      const base = (fData.base || []).map((f) => ({ ...f, isCustom: false }));
+      const custom = (fData.custom || []).map((f) => ({ ...f, isCustom: true }));
+      setFarmacos([...custom, ...base]);
       return pList;
     } finally {
       setLoading(false);
@@ -295,20 +314,155 @@ function RecetasContent() {
     );
   }, [recetas, search]);
 
+  const filteredCatalog = useMemo(() => {
+    const q = catSearch.trim().toLowerCase();
+    if (!q) return farmacos;
+    return farmacos.filter(
+      (f) =>
+        (f.nombre_comercial || "").toLowerCase().includes(q) ||
+        (f.nombre_generico || "").toLowerCase().includes(q) ||
+        (f.laboratorio || "").toLowerCase().includes(q)
+    );
+  }, [farmacos, catSearch]);
+
+  const handleSaveCatalogo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiFetch("/api/farmacos", {
+        method: "POST",
+        body: JSON.stringify(catForm),
+      });
+      setCatModalOpen(false);
+      setCatForm({
+        nombre_comercial: "",
+        nombre_generico: "",
+        laboratorio: "",
+        descripcion_indicaciones: "",
+        contraindicaciones: "",
+        recetacion_dosis: "",
+      });
+      await loadData();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <AppShell
-      title="Recetas Médicas e Indicaciones"
-      subtitle={`${recetas.length} recetas emitidas · Cruce automático con Vademécum e Historia Clínica`}
+      title="Fármacos y Recetas Médicas"
+      subtitle={`${recetas.length} recetas emitidas · ${farmacos.length} fármacos en catálogo`}
       actions={
-        <button
-          onClick={openNew}
-          className="clinical-btn-primary px-3.5 py-2 text-xs flex items-center gap-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Nueva Receta</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {activeTab === "catalogo" ? (
+            <button
+              onClick={() => setCatModalOpen(true)}
+              className="clinical-btn-primary px-3.5 py-2 text-xs flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Agregar Fármaco</span>
+            </button>
+          ) : (
+            <button
+              onClick={openNew}
+              className="clinical-btn-primary px-3.5 py-2 text-xs flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nueva Receta</span>
+            </button>
+          )}
+        </div>
       }
     >
+      {/* Tabs: Recetas vs Catálogo (igual que escritorio) */}
+      <div className="flex gap-2 mb-5">
+        <button
+          type="button"
+          onClick={() => setActiveTab("recetas")}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg border flex items-center gap-2 transition-colors ${
+            activeTab === "recetas"
+              ? "bg-[#2A72DE] text-white border-[#2A72DE]"
+              : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Recetas Médicas ({recetas.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("catalogo")}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg border flex items-center gap-2 transition-colors ${
+            activeTab === "catalogo"
+              ? "bg-[#2A72DE] text-white border-[#2A72DE]"
+              : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <Pill className="w-3.5 h-3.5" />
+          <span>Catálogo de Fármacos ({farmacos.length})</span>
+        </button>
+      </div>
+
+      {activeTab === "catalogo" ? (
+        <>
+          <div className="clinical-card p-4 mb-5">
+            <div className="relative max-w-md">
+              <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={catSearch}
+                onChange={(e) => setCatSearch(e.target.value)}
+                placeholder="Buscar por nombre comercial, principio activo o laboratorio…"
+                className="clinical-input w-full pl-10"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredCatalog.map((f, i) => (
+              <div key={f.id || i} className="clinical-card p-5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-teal-50 text-[#0F766E] dark:bg-teal-950/40">
+                      <Pill className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold">{f.nombre_comercial}</h3>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {f.nombre_generico} {f.laboratorio ? `· ${f.laboratorio}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openNew();
+                      applyFarmaco(f);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[var(--border-color)] hover:bg-[var(--bg-subtle)] text-[#2A72DE]"
+                  >
+                    Recetar →
+                  </button>
+                </div>
+                {f.descripcion_indicaciones && (
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    <strong>Indicaciones:</strong> {f.descripcion_indicaciones}
+                  </p>
+                )}
+                {f.recetacion_dosis && (
+                  <p className="text-xs text-[#0F766E] leading-relaxed">
+                    <strong>Posología:</strong> {f.recetacion_dosis}
+                  </p>
+                )}
+                {f.contraindicaciones && (
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    <strong>Contraindicaciones:</strong> {f.contraindicaciones}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
       <div className="clinical-card p-4 mb-5">
         <div className="relative max-w-md">
           <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -406,6 +560,93 @@ function RecetasContent() {
           </table>
         </div>
       </div>
+        </>
+      )}
+
+      {catModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="clinical-card w-full max-w-lg p-6">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[var(--border-color)]">
+              <h2 className="text-base font-bold">Registrar Fármaco Personalizado</h2>
+              <button onClick={() => setCatModalOpen(false)} className="p-1 rounded hover:bg-[var(--bg-subtle)]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCatalogo} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Nombre comercial *
+                </label>
+                <input
+                  required
+                  value={catForm.nombre_comercial}
+                  onChange={(e) => setCatForm({ ...catForm, nombre_comercial: e.target.value })}
+                  className="clinical-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Principio activo / Genérico *
+                </label>
+                <input
+                  required
+                  value={catForm.nombre_generico}
+                  onChange={(e) => setCatForm({ ...catForm, nombre_generico: e.target.value })}
+                  className="clinical-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Laboratorio
+                </label>
+                <input
+                  value={catForm.laboratorio}
+                  onChange={(e) => setCatForm({ ...catForm, laboratorio: e.target.value })}
+                  className="clinical-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Posología recomendada
+                </label>
+                <textarea
+                  rows={2}
+                  value={catForm.recetacion_dosis}
+                  onChange={(e) => setCatForm({ ...catForm, recetacion_dosis: e.target.value })}
+                  className="clinical-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Indicaciones
+                </label>
+                <textarea
+                  rows={2}
+                  value={catForm.descripcion_indicaciones}
+                  onChange={(e) => setCatForm({ ...catForm, descripcion_indicaciones: e.target.value })}
+                  className="clinical-input w-full"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-color)]">
+                <button
+                  type="button"
+                  onClick={() => setCatModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="clinical-btn-primary px-4 py-2 text-xs disabled:opacity-60"
+                >
+                  {saving ? "Guardando…" : "Guardar Fármaco"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
