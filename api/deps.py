@@ -15,7 +15,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from core.app_paths import load_app_env
 from core.auth_manager import firebase_config
-from database.firebase_manager import FirebaseManager
+from database.firebase_manager import FirebaseManager, set_request_id_token
 
 load_app_env()
 
@@ -90,6 +90,7 @@ def get_current_user(
             detail="Se requiere iniciar sesión (Bearer token).",
         )
     token = credentials.credentials.strip()
+    set_request_id_token(token)
 
     # Try Firebase Admin SDK first
     try:

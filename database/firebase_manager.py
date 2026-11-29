@@ -1,9 +1,18 @@
 import os
+import json
+from contextvars import ContextVar
 import firebase_admin
 from firebase_admin import credentials, firestore
 from core.app_paths import app_dir, load_app_env
 
 load_app_env()
+
+_REQUEST_ID_TOKEN: ContextVar[str] = ContextVar("psique_request_id_token", default="")
+
+
+def set_request_id_token(token: str) -> None:
+    """Fija el idToken de Firebase para el contexto de la petición HTTP actual."""
+    _REQUEST_ID_TOKEN.set(token or "")
 
 class FirebaseManager:
     """
@@ -38,6 +47,7 @@ class FirebaseManager:
         self._db = None
         self._current_user_id = None
         service_account_path = os.path.join(app_dir(), "firebase_service_account.json")
+        service_account_env = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
 
         if os.path.exists(service_account_path):
             try:
@@ -48,6 +58,15 @@ class FirebaseManager:
                 print("[DEBUG] Firestore Admin inicializado correctamente.")
             except Exception as e:
                 print(f"[WARN] No se pudo inicializar Firestore Admin: {e}")
+        elif service_account_env:
+            try:
+                if not firebase_admin._apps:
+                    cred = credentials.Certificate(json.loads(service_account_env))
+                    firebase_admin.initialize_app(cred)
+                self._db = firestore.client()
+                print("[DEBUG] Firestore Admin inicializado desde FIREBASE_SERVICE_ACCOUNT_JSON.")
+            except Exception as e:
+                print(f"[WARN] No se pudo inicializar Firestore Admin desde env: {e}")
 
         if self._db is None:
             try:
@@ -61,7 +80,10 @@ class FirebaseManager:
         self._initialized = True
 
     def _resolve_id_token(self) -> str:
-        """Obtiene el idToken actual desde AuthManager para autenticar peticiones REST."""
+        """Obtiene el idToken actual desde el contexto HTTP o AuthManager."""
+        ctx_token = _REQUEST_ID_TOKEN.get()
+        if ctx_token:
+            return ctx_token
         try:
             from core.auth_manager import AuthManager
             return AuthManager().get_id_token()
