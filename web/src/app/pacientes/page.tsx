@@ -15,6 +15,8 @@ import {
   Pill,
   AlertCircle,
   Filter,
+  Camera,
+  Trash,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch, downloadPdf } from "@/lib/api";
@@ -36,6 +38,7 @@ interface Paciente {
   trayecto?: string;
   seccion?: string;
   anio_academico?: string;
+  foto_base64?: string;
 }
 
 interface Historia {
@@ -119,7 +122,34 @@ const EMPTY_FORM = {
   trayecto: "",
   seccion: "",
   anio_academico: "",
+  foto_base64: "",
 };
+
+function resizeImageToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 260;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas no disponible"));
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => reject(new Error("Imagen inválida"));
+      img.src = reader.result as string;
+    };
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function PacientesPage() {
   const router = useRouter();
@@ -226,6 +256,7 @@ export default function PacientesPage() {
       trayecto: p.trayecto || "",
       seccion: p.seccion || "",
       anio_academico: p.anio_academico || "",
+      foto_base64: p.foto_base64 || "",
     });
     setError("");
     setModalOpen(true);
@@ -285,6 +316,7 @@ export default function PacientesPage() {
       trayecto: form.pnf === "No aplica / Externo" ? "" : form.trayecto,
       seccion: form.pnf === "No aplica / Externo" ? "" : seccionNorm,
       anio_academico: form.pnf === "No aplica / Externo" ? "" : form.anio_academico,
+      foto_base64: form.foto_base64 || "",
     };
 
     setSaving(true);
@@ -508,9 +540,26 @@ export default function PacientesPage() {
                 filtered.map((p) => (
                   <tr key={p.id} className="hover:bg-[var(--bg-subtle)]/50 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-[var(--text-primary)]">{p.nombre}</div>
-                      <div className="text-xs text-[var(--text-secondary)]">
-                        {p.sexo || "—"} {p.edad ? `· ${p.edad}` : ""}
+                      <div className="flex items-center gap-3">
+                        {p.foto_base64 ? (
+                          <img
+                            src={p.foto_base64}
+                            alt={p.nombre}
+                            width={36}
+                            height={36}
+                            className="w-9 h-9 rounded-full object-cover border border-[var(--border-color)] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-[#132A2E]/10 dark:bg-white/10 text-xs font-bold flex items-center justify-center shrink-0">
+                            {(p.nombre || "P").slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="font-semibold text-[var(--text-primary)]">{p.nombre}</div>
+                          <div className="text-xs text-[var(--text-secondary)]">
+                            {p.sexo || "—"} {p.edad ? `· ${p.edad}` : ""}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs">{p.cedula || "—"}</td>
@@ -598,7 +647,70 @@ export default function PacientesPage() {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form
+              onSubmit={handleSave}
+              onPaste={async (e) => {
+                const item = Array.from(e.clipboardData.items).find((i) =>
+                  i.type.startsWith("image/")
+                );
+                if (item) {
+                  const f = item.getAsFile();
+                  if (f) {
+                    const b64 = await resizeImageToBase64(f);
+                    setForm((prev) => ({ ...prev, foto_base64: b64 }));
+                  }
+                }
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
+              <div className="sm:col-span-2 flex items-center gap-4 p-3 rounded-xl bg-[var(--bg-subtle)]/60 border border-[var(--border-color)]">
+                {form.foto_base64 ? (
+                  <img
+                    src={form.foto_base64}
+                    alt="Foto del paciente"
+                    width={64}
+                    height={64}
+                    className="w-16 h-16 rounded-xl object-cover border border-[var(--border-color)]"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-input)] flex items-center justify-center text-[var(--text-secondary)]">
+                    <Camera className="w-5 h-5" />
+                  </div>
+                )}
+                <div className="flex-1 space-y-1.5">
+                  <div className="text-xs font-semibold">Fotografía del Paciente</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] cursor-pointer">
+                      Subir imagen
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            const b64 = await resizeImageToBase64(f);
+                            setForm((prev) => ({ ...prev, foto_base64: b64 }));
+                          }
+                        }}
+                      />
+                    </label>
+                    {form.foto_base64 && (
+                      <button
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, foto_base64: "" }))}
+                        className="px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg inline-flex items-center gap-1"
+                      >
+                        <Trash className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
+                      </button>
+                    )}
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      También puedes pegar con Ctrl+V
+                    </span>
+                  </div>
+                </div>
+              </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                   Nombre completo *

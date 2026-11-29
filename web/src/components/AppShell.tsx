@@ -19,6 +19,9 @@ import {
   X,
   Activity,
   Calculator,
+  BarChart3,
+  HardDriveDownload,
+  WifiOff,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { CalculatorsModal } from "@/components/CalculatorsModal";
@@ -32,6 +35,8 @@ const NAV_ITEMS = [
   { href: "/recetas", label: "Recetas Médicas", icon: FileText },
   { href: "/farmacos", label: "Vademécum", icon: Pill },
   { href: "/facturacion", label: "Facturación", icon: Receipt },
+  { href: "/reportes", label: "Reportes", icon: BarChart3 },
+  { href: "/respaldos", label: "Respaldos", icon: HardDriveDownload },
 ];
 
 export function AppShell({
@@ -51,6 +56,16 @@ export function AppShell({
   const [dark, setDark] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      setOfflineMode(Boolean(custom.detail));
+    };
+    window.addEventListener("psique-offline", handler);
+    return () => window.removeEventListener("psique-offline", handler);
+  }, []);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -221,7 +236,15 @@ export function AppShell({
                 )}
               </div>
             </div>
-            {actions && <div className="flex items-center gap-2">{actions}</div>}
+            <div className="flex items-center gap-2">
+              {offlineMode && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <WifiOff className="w-3.5 h-3.5" />
+                  <span>Modo Offline (Caché)</span>
+                </span>
+              )}
+              {actions}
+            </div>
           </div>
         </header>
 

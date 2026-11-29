@@ -1,6 +1,15 @@
 from datetime import datetime
+import io
+import json
+import sqlite3
+import tempfile
+import os
+import zipfile
+from collections import Counter
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import requests
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from api.deps import get_current_user, get_db, serialize_firestore
 from core.academic_catalog import (
@@ -448,3 +457,230 @@ def add_condicion(
         "user_id": user["uid"],
     })
     return {"id": ref[1].id, "nombre": nombre}
+
+
+# ── Búsqueda externa de fármacos (NLM RxTerms) ───────────────
+@router.get("/farmacos/external")
+def search_external_farmacos(
+    q: str = Query(..., min_length=2),
+    user: dict = Depends(get_current_user),
+):
+    try:
+        resp = requests.get(
+            "https://clinicaltables.nlm.nih.gov/api/rxterms/v3/search",
+            params={"terms": q.strip(), "ef": "STRENGTHS_AND_FORMS", "maxList": 12},
+            timeout=6,
+        )
+        if resp.status_code != 200:
+            return {"items": []}
+        data = resp.json()
+        names = data[1] if isinstance(data, list) and len(data) > 1 else []
+        extra = data[2] if isinstance(data, list) and len(data) > 2 and isinstance(data[2], dict) else {}
+        strengths = extra.get("STRENGTHS_AND_FORMS", [])
+        items = []
+        for idx, name in enumerate(names):
+            forms = strengths[idx] if idx < len(strengths) else []
+            items.append({
+                "nombre_generico": name,
+                "nombre_comercial": name,
+                "presentaciones": forms[:4] if isinstance(forms, list) else [],
+            })
+        return {"items": items}
+    except Exception:
+        return {"items": []}
+
+
+# ── Reportes Estadísticos ─────────────────────────────────────
+@router.get("/reportes/summary")
+def get_reportes_summary(
+    user: dict = Depends(get_current_user),
+    db: FirebaseManager = Depends(get_db),
+):
+    uid = user["uid"]
+    pacientes = db.obtener_pacientes(solo_activos=True, user_id=uid)
+    historias = db.obtener_historias_clinicas(user_id=uid)
+    citas = db.obtener_citas(user_id=uid)
+    sesiones = db.obtener_sesiones(user_id=uid)
+    recetas = db.obtener_todas_recetas(user_id=uid)
+    facturas = db.obtener_facturas(user_id=uid)
+
+    por_pnf = Counter((p.get("pnf") or "No aplica / Externo") for p in pacientes)
+    por_sexo = Counter((p.get("sexo") or "No especificado") for p in pacientes)
+    por_condicion = Counter((h.get("condicion_clinica") or "Sin especificar") for h in historias)
+    por_diagnostico = Counter(
+        (s.get("diagnostico") or "").strip()
+        for s in sesiones
+        if (s.get("diagnostico") or "").strip()
+    )
+    for h in historias:
+        d = (h.get("diagnostico") or "").strip()
+        if d:
+            por_diagnostico[d] += 1
+
+    citas_estado = Counter((c.get("estado") or "programada").lower() for c in citas)
+
+    total_cobrado = sum(
+        float(f.get("monto", 0) or 0)
+        for f in facturas
+        if str(f.get("estado", "")).lower() in ("pagada", "pagado", "completada")
+    )
+    total_pendiente = sum(
+        float(f.get("monto", 0) or 0)
+        for f in facturas
+        if str(f.get("estado", "")).lower() not in ("pagada", "pagado", "completada")
+    )
+
+    return serialize_firestore({
+        "totales": {
+            "pacientes": len(pacientes),
+            "historias": len(historias),
+            "citas": len(citas),
+            "sesiones": len(sesiones),
+            "recetas": len(recetas),
+            "facturas": len(facturas),
+            "total_cobrado": round(total_cobrado, 2),
+            "total_pendiente": round(total_pendiente, 2),
+        },
+        "por_pnf": [{"label": k, "count": v} for k, v in por_pnf.most_common()],
+        "por_sexo": [{"label": k, "count": v} for k, v in por_sexo.most_common()],
+        "por_condicion": [{"label": k, "count": v} for k, v in por_condicion.most_common()],
+        "top_diagnosticos": [{"label": k, "count": v} for k, v in por_diagnostico.most_common(10)],
+        "citas_estado": [{"label": k, "count": v} for k, v in citas_estado.most_common()],
+        "pacientes": pacientes,
+        "historias": historias,
+        "citas": citas,
+    })
+
+
+# ── Respaldo y Restauración (.clinicabak / JSON) ──────────────
+@router.get("/backup/export")
+def export_backup(
+    user: dict = Depends(get_current_user),
+    db: FirebaseManager = Depends(get_db),
+):
+    uid = user["uid"]
+    now = datetime.now()
+    json_dump = serialize_firestore({
+        "pacientes": db.obtener_pacientes(solo_activos=False, user_id=uid),
+        "historias_clinicas": db.obtener_historias_clinicas(user_id=uid),
+        "citas": db.obtener_citas(user_id=uid),
+        "sesiones_clinicas": db.obtener_sesiones(user_id=uid),
+        "recetas": db.obtener_todas_recetas(user_id=uid),
+        "facturas": db.obtener_facturas(user_id=uid),
+        "farmacos": [f for f in db.obtener_farmacos(user_id=uid) if f.get("user_id") == uid],
+    })
+    total_reg = sum(len(v) for v in json_dump.values())
+    manifest = {
+        "fecha": now.strftime("%d/%m/%Y %H:%M:%S"),
+        "timestamp": now.isoformat(),
+        "pacientes": len(json_dump["pacientes"]),
+        "historias_clinicas": len(json_dump["historias_clinicas"]),
+        "citas": len(json_dump["citas"]),
+        "sesiones": len(json_dump["sesiones_clinicas"]),
+        "recetas": len(json_dump["recetas"]),
+        "facturas": len(json_dump["facturas"]),
+        "total_registros": total_reg,
+        "origen": "PSIQUE Web",
+    }
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("datos_clinicos.json", json.dumps(json_dump, indent=2, ensure_ascii=False))
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+    buf.seek(0)
+
+    filename = f"Respaldo_PSIQUE_{now.strftime('%Y%m%d_%H%M')}.clinicabak"
+    return StreamingResponse(
+        buf,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/backup/restore")
+async def restore_backup(
+    file: UploadFile = File(...),
+    user: dict = Depends(get_current_user),
+    db: FirebaseManager = Depends(get_db),
+):
+    uid = user["uid"]
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="El archivo está vacío.")
+
+    json_dump: dict[str, list[dict]] = {}
+    fname = (file.filename or "").lower()
+
+    if fname.endswith(".json"):
+        try:
+            json_dump = json.loads(raw.decode("utf-8"))
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"JSON inválido: {e}")
+    else:
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+                names = zf.namelist()
+                if "datos_clinicos.json" in names:
+                    json_dump = json.loads(zf.read("datos_clinicos.json").decode("utf-8"))
+                elif "local_storage.db" in names:
+                    fd, tmp_db = tempfile.mkstemp(suffix=".db")
+                    os.close(fd)
+                    try:
+                        with open(tmp_db, "wb") as f_out:
+                            f_out.write(zf.read("local_storage.db"))
+                        conn = sqlite3.connect(tmp_db)
+                        conn.row_factory = sqlite3.Row
+                        cur = conn.cursor()
+                        cur.execute(
+                            "SELECT collection_name, record_id, data_json FROM local_records WHERE is_deleted = 0"
+                        )
+                        for row in cur.fetchall():
+                            col = row["collection_name"]
+                            d = json.loads(row["data_json"])
+                            d["id"] = d.get("id") or row["record_id"]
+                            json_dump.setdefault(col, []).append(d)
+                        conn.close()
+                    finally:
+                        if os.path.exists(tmp_db):
+                            os.remove(tmp_db)
+                else:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="El respaldo no contiene datos_clinicos.json ni local_storage.db.",
+                    )
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Archivo .clinicabak/.zip inválido: {e}")
+
+    col_map = {
+        "pacientes": "pacientes",
+        "historias_clinicas": "historias_clinicas",
+        "citas": "citas",
+        "sesiones_clinicas": "sesiones",
+        "sesiones": "sesiones",
+        "recetas": "recetas",
+        "facturas": "facturas",
+        "farmacos": "farmacos",
+    }
+
+    restored_counts: dict[str, int] = {}
+    for src_col, target_col in col_map.items():
+        items = json_dump.get(src_col)
+        if not isinstance(items, list):
+            continue
+        count = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            payload = {k: v for k, v in item.items() if k not in ("_id", "_updated_at")}
+            doc_id = str(payload.pop("id", "") or "").strip()
+            payload["user_id"] = uid
+            if doc_id:
+                db._db.collection(target_col).document(doc_id).set(payload, merge=True)
+            else:
+                db._db.collection(target_col).add(payload)
+            count += 1
+        restored_counts[target_col] = restored_counts.get(target_col, 0) + count
+
+    return {"ok": True, "restored": restored_counts, "total": sum(restored_counts.values())}

@@ -72,6 +72,9 @@ function RecetasContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [externalResults, setExternalResults] = useState<
+    Array<{ nombre_generico: string; nombre_comercial: string; presentaciones?: string[] }>
+  >([]);
 
   const [form, setForm] = useState({
     paciente_id: "",
@@ -121,6 +124,25 @@ function RecetasContent() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetPacienteId]);
+
+  useEffect(() => {
+    const term = (form.nombre_generico || form.nombre_comercial).trim();
+    if (!modalOpen || term.length < 3) {
+      setExternalResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{
+          items: Array<{ nombre_generico: string; nombre_comercial: string; presentaciones?: string[] }>;
+        }>(`/api/farmacos/external?q=${encodeURIComponent(term)}`);
+        setExternalResults(res.items || []);
+      } catch {
+        setExternalResults([]);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [form.nombre_comercial, form.nombre_generico, modalOpen]);
 
   const applyFarmaco = (f: Farmaco) => {
     setForm((prev) => ({
@@ -480,6 +502,37 @@ function RecetasContent() {
                   </datalist>
                 </div>
               </div>
+
+              {externalResults.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-color)] space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Sugerencias externas (RxNorm / NLM):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {externalResults.slice(0, 6).map((ex, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({
+                            ...prev,
+                            nombre_generico: ex.nombre_generico,
+                            nombre_comercial: prev.nombre_comercial || ex.nombre_comercial,
+                            medicamento: prev.nombre_comercial
+                              ? `${prev.nombre_comercial} (${ex.nombre_generico})`
+                              : ex.nombre_generico,
+                            dosis: ex.presentaciones?.[0] || prev.dosis,
+                          }));
+                          setExternalResults([]);
+                        }}
+                        className="px-2 py-1 rounded-md text-[11px] bg-[var(--bg-surface)] border border-[var(--border-color)] hover:border-[#2A72DE] text-[#2A72DE]"
+                      >
+                        + {ex.nombre_generico}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div>

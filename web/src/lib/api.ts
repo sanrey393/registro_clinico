@@ -74,10 +74,33 @@ export async function apiFetch<T = unknown>(
     headers.set("Authorization", `Bearer ${session.id_token}`);
   }
 
-  let res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const method = (options.method || "GET").toUpperCase();
+  const cacheKey =
+    typeof window !== "undefined" && method === "GET" && session?.uid
+      ? `psique_cache_${session.uid}_${path}`
+      : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("psique-offline", { detail: false }));
+    }
+  } catch (netErr) {
+    if (cacheKey) {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("psique-offline", { detail: true }));
+        }
+        return JSON.parse(cached) as T;
+      }
+    }
+    throw netErr;
+  }
 
   if (res.status === 401 && session?.refresh_token) {
     const refreshed = await tryRefreshSession();
@@ -101,7 +124,39 @@ export async function apiFetch<T = unknown>(
     throw new Error(message);
   }
 
-  return res.json() as Promise<T>;
+  const data = (await res.json()) as T;
+  if (cacheKey) {
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify(data));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return data;
+}
+
+export async function downloadAuthFile(
+  endpoint: string,
+  fallbackFilename: string
+): Promise<void> {
+  const session = getStoredSession();
+  const headers: Record<string, string> = {};
+  if (session?.id_token) {
+    headers["Authorization"] = `Bearer ${session.id_token}`;
+  }
+  const res = await fetch(`${API_BASE}${endpoint}`, { method: "GET", headers });
+  if (!res.ok) {
+    throw new Error(`No se pudo descargar el archivo (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function downloadPdf(
