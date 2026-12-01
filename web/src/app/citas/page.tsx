@@ -12,6 +12,7 @@ import {
   ChevronRight,
   AlertTriangle,
   Calendar as CalIcon,
+  Search,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch, downloadPdf } from "@/lib/api";
@@ -50,10 +51,13 @@ function CitasContent() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Calendar state (initialized safely in useEffect)
+  // Calendar & filter state
   const [viewYear, setViewYear] = useState(2026);
   const [viewMonth, setViewMonth] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [filterEstado, setFilterEstado] = useState("");
+  const [filterTipo, setFilterTipo] = useState("");
 
   const [form, setForm] = useState({
     paciente_id: "",
@@ -126,9 +130,27 @@ function CitasContent() {
   }, [viewYear, viewMonth]);
 
   const filteredCitas = useMemo(() => {
-    if (!selectedDate) return citas;
-    return citas.filter((c) => (c.fecha || "").trim() === selectedDate);
-  }, [citas, selectedDate]);
+    const q = search.trim().toLowerCase();
+    return citas.filter((c) => {
+      if (selectedDate && (c.fecha || "").trim() !== selectedDate) return false;
+      if (filterEstado && (c.estado || "").toLowerCase() !== filterEstado) return false;
+      if (filterTipo && (c.tipo || "") !== filterTipo) return false;
+      if (q) {
+        const text = `${c.paciente_nombre || ""} ${c.paciente_cedula || ""} ${c.notas || ""}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [citas, selectedDate, filterEstado, filterTipo, search]);
+
+  const agendaFilterTitle = useMemo(() => {
+    const parts: string[] = [];
+    if (selectedDate) parts.push(`Fecha: ${selectedDate}`);
+    if (filterEstado) parts.push(`Estado: ${filterEstado}`);
+    if (filterTipo) parts.push(`Tipo: ${filterTipo}`);
+    if (search.trim()) parts.push(`Búsqueda: "${search.trim()}"`);
+    return parts.length ? parts.join(" · ") : "Agenda Completa";
+  }, [selectedDate, filterEstado, filterTipo, search]);
 
   const conflictCita = useMemo(() => {
     if (!form.fecha || !form.hora) return null;
@@ -223,15 +245,16 @@ function CitasContent() {
                 "/api/pdf/agenda-citas",
                 {
                   citas: filteredCitas,
-                  titulo_filtro: selectedDate ? `Agenda del ${selectedDate}` : "Agenda Completa",
+                  titulo_filtro: agendaFilterTitle,
                 },
                 "Agenda_Citas_PSIQUE.pdf"
               )
             }
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] flex items-center gap-1.5"
+            disabled={filteredCitas.length === 0}
+            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] flex items-center gap-1.5 disabled:opacity-50"
           >
             <FileDown className="w-3.5 h-3.5" />
-            <span>{selectedDate ? "Imprimir Día PDF" : "Exportar Agenda PDF"}</span>
+            <span>Exportar Agenda PDF ({filteredCitas.length})</span>
           </button>
           <button
             onClick={openNew}
@@ -328,8 +351,45 @@ function CitasContent() {
           )}
         </div>
 
-        {/* Table */}
-        <div className="lg:col-span-8 clinical-card overflow-hidden">
+        {/* Table + Filters */}
+        <div className="lg:col-span-8 space-y-4">
+          <div className="clinical-card p-3.5 flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar paciente o cédula…"
+                className="clinical-input w-full pl-9 text-xs"
+              />
+            </div>
+            <select
+              aria-label="Filtrar por estado"
+              value={filterEstado}
+              onChange={(e) => setFilterEstado(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Estado: Todos</option>
+              <option value="programada">Programada</option>
+              <option value="confirmada">Confirmada</option>
+              <option value="completada">Completada</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+            <select
+              aria-label="Filtrar por tipo de cita"
+              value={filterTipo}
+              onChange={(e) => setFilterTipo(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Tipo: Todos</option>
+              <option value="Evaluación Inicial">Evaluación Inicial</option>
+              <option value="Sesión Terapéutica">Sesión Terapéutica</option>
+              <option value="Seguimiento">Seguimiento</option>
+              <option value="Control">Control</option>
+            </select>
+          </div>
+
+          <div className="clinical-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -408,6 +468,7 @@ function CitasContent() {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       </div>
 

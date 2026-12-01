@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles,
   CheckCircle2,
+  Filter,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch, downloadPdf } from "@/lib/api";
@@ -150,6 +151,15 @@ function HistoriasContent() {
   const [pnfList, setPnfList] = useState<string[]>([]);
 
   const [search, setSearch] = useState("");
+  const [filterPnf, setFilterPnf] = useState("");
+  const [filterTray, setFilterTray] = useState("");
+  const [filterSec, setFilterSec] = useState("");
+  const [filterAnio, setFilterAnio] = useState("");
+  const [filterPatologia, setFilterPatologia] = useState("");
+  const [filterDesde, setFilterDesde] = useState("");
+  const [filterHasta, setFilterHasta] = useState("");
+  const [showFilters, setShowFilters] = useState(true);
+
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
@@ -402,17 +412,77 @@ function HistoriasContent() {
     await loadData();
   };
 
+  const seccionesDisponibles = useMemo(() => {
+    const s = new Set<string>();
+    historias.forEach((h) => {
+      if (h.seccion) s.add(h.seccion);
+    });
+    return Array.from(s).sort();
+  }, [historias]);
+
+  const aniosDisponibles = useMemo(() => {
+    const s = new Set<string>();
+    historias.forEach((h) => {
+      if (h.anio_academico) s.add(h.anio_academico);
+    });
+    return Array.from(s).sort().reverse();
+  }, [historias]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return historias;
-    return historias.filter(
-      (h) =>
-        (h.nombre || "").toLowerCase().includes(q) ||
-        (h.cedula || "").toLowerCase().includes(q) ||
-        (h.num_historia || "").toLowerCase().includes(q) ||
-        (h.condicion_clinica || "").toLowerCase().includes(q)
-    );
-  }, [historias, search]);
+    return historias.filter((h) => {
+      if (q) {
+        const matchQ =
+          (h.nombre || "").toLowerCase().includes(q) ||
+          (h.cedula || "").toLowerCase().includes(q) ||
+          (h.num_historia || "").toLowerCase().includes(q) ||
+          (h.condicion_clinica || "").toLowerCase().includes(q) ||
+          (h.diagnostico || "").toLowerCase().includes(q);
+        if (!matchQ) return false;
+      }
+      if (filterPnf === "__NONE__" && h.pnf) return false;
+      if (filterPnf && filterPnf !== "__NONE__" && (h.pnf || "") !== filterPnf) return false;
+
+      if (filterTray === "__NONE__" && h.trayecto) return false;
+      if (filterTray && filterTray !== "__NONE__" && (h.trayecto || "") !== filterTray) return false;
+
+      if (filterSec === "__NONE__" && h.seccion) return false;
+      if (filterSec && filterSec !== "__NONE__" && (h.seccion || "") !== filterSec) return false;
+
+      if (filterAnio === "__NONE__" && h.anio_academico) return false;
+      if (filterAnio && filterAnio !== "__NONE__" && (h.anio_academico || "") !== filterAnio) return false;
+
+      if (filterPatologia && (h.condicion_clinica || "Sin especificar") !== filterPatologia) {
+        return false;
+      }
+      if (filterDesde && (h.fecha_ingreso || "") < filterDesde) return false;
+      if (filterHasta && (h.fecha_ingreso || "") > filterHasta) return false;
+      return true;
+    });
+  }, [
+    historias,
+    search,
+    filterPnf,
+    filterTray,
+    filterSec,
+    filterAnio,
+    filterPatologia,
+    filterDesde,
+    filterHasta,
+  ]);
+
+  const activeFilterSummary = useMemo(() => {
+    const f: Record<string, string> = {};
+    if (search.trim()) f.busqueda = search.trim();
+    if (filterPnf) f.pnf = filterPnf === "__NONE__" ? "Sin asignar" : filterPnf;
+    if (filterTray) f.trayecto = filterTray === "__NONE__" ? "Sin asignar" : filterTray;
+    if (filterSec) f.seccion = filterSec === "__NONE__" ? "Sin asignar" : filterSec;
+    if (filterAnio) f.anio = filterAnio === "__NONE__" ? "Sin asignar" : filterAnio;
+    if (filterPatologia) f.patologia = filterPatologia;
+    if (filterDesde) f.desde = filterDesde;
+    if (filterHasta) f.hasta = filterHasta;
+    return f;
+  }, [search, filterPnf, filterTray, filterSec, filterAnio, filterPatologia, filterDesde, filterHasta]);
 
   const TABS = [
     "1. Filiación",
@@ -426,21 +496,22 @@ function HistoriasContent() {
   return (
     <AppShell
       title="Historias Clínicas (Expediente Integral)"
-      subtitle={`${historias.length} historias registradas · Regla 1-a-1 por paciente`}
+      subtitle={`Mostrando ${filtered.length} de ${historias.length} historias · Regla 1-a-1 por paciente`}
       actions={
         <div className="flex items-center gap-2">
           <button
             onClick={() =>
               downloadPdf(
                 "/api/pdf/listado-historias",
-                { historias: filtered, filtros: { busqueda: search } },
+                { historias: filtered, filtros: activeFilterSummary },
                 "Listado_Historias_PSIQUE.pdf"
               )
             }
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] flex items-center gap-1.5"
+            disabled={filtered.length === 0}
+            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] flex items-center gap-1.5 disabled:opacity-50"
           >
             <FileDown className="w-3.5 h-3.5" />
-            <span>Listado PDF</span>
+            <span>Listado PDF ({filtered.length})</span>
           </button>
           <button
             onClick={openNew}
@@ -452,16 +523,145 @@ function HistoriasContent() {
         </div>
       }
     >
-      <div className="clinical-card p-4 mb-5">
-        <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por N° historia, paciente, cédula o condición..."
-            className="clinical-input w-full pl-10"
-          />
+      <div className="clinical-card p-4 mb-5 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[240px]">
+            <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por N° historia, paciente, cédula, condición o diagnóstico…"
+              className="clinical-input w-full pl-10"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFilters(!showFilters)}
+            className={`px-3.5 py-2 text-xs font-medium rounded-lg border flex items-center gap-1.5 ${
+              showFilters
+                ? "border-[#2A72DE] text-[#2A72DE] bg-blue-50/50 dark:bg-blue-950/30"
+                : "border-[var(--border-color)] hover:bg-[var(--bg-subtle)]"
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>Filtros Clínicos y Académicos</span>
+          </button>
+          {(search ||
+            filterPnf ||
+            filterTray ||
+            filterSec ||
+            filterAnio ||
+            filterPatologia ||
+            filterDesde ||
+            filterHasta) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setFilterPnf("");
+                setFilterTray("");
+                setFilterSec("");
+                setFilterAnio("");
+                setFilterPatologia("");
+                setFilterDesde("");
+                setFilterHasta("");
+              }}
+              className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline"
+            >
+              Limpiar filtros
+            </button>
+          )}
         </div>
+
+        {showFilters && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-[var(--border-color)]">
+            <select
+              aria-label="Filtrar por Condición o Patología"
+              value={filterPatologia}
+              onChange={(e) => setFilterPatologia(e.target.value)}
+              className="clinical-input text-xs sm:col-span-2"
+            >
+              <option value="">Condición / Patología (IPX): Todas</option>
+              {condiciones.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por PNF"
+              value={filterPnf}
+              onChange={(e) => setFilterPnf(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Todos los PNF</option>
+              <option value="__NONE__">Sin asignar</option>
+              {pnfList.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por Trayecto"
+              value={filterTray}
+              onChange={(e) => setFilterTray(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Todos los Trayectos</option>
+              <option value="__NONE__">Sin asignar</option>
+              {["Trayecto I", "Trayecto II", "Trayecto III", "Trayecto IV", "Trayecto V"].map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por Sección"
+              value={filterSec}
+              onChange={(e) => setFilterSec(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Todas las Secciones</option>
+              <option value="__NONE__">Sin asignar</option>
+              {seccionesDisponibles.map((s) => (
+                <option key={s} value={s}>
+                  Sección {s}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filtrar por Año Académico"
+              value={filterAnio}
+              onChange={(e) => setFilterAnio(e.target.value)}
+              className="clinical-input text-xs"
+            >
+              <option value="">Todos los Años</option>
+              <option value="__NONE__">Sin asignar</option>
+              {aniosDisponibles.map((a) => (
+                <option key={a} value={a}>
+                  Año {a}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              aria-label="Fecha desde"
+              value={filterDesde}
+              onChange={(e) => setFilterDesde(e.target.value)}
+              className="clinical-input text-xs"
+              title="Ingreso desde"
+            />
+            <input
+              type="date"
+              aria-label="Fecha hasta"
+              value={filterHasta}
+              onChange={(e) => setFilterHasta(e.target.value)}
+              className="clinical-input text-xs"
+              title="Ingreso hasta"
+            />
+          </div>
+        )}
       </div>
 
       <div className="clinical-card overflow-hidden">

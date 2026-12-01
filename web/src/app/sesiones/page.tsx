@@ -11,6 +11,15 @@ interface Paciente {
   nombre: string;
   cedula: string;
   pnf?: string;
+  trayecto?: string;
+  seccion?: string;
+  anio_academico?: string;
+}
+
+interface Historia {
+  id: string;
+  paciente_id?: string;
+  condicion_clinica?: string;
 }
 
 interface Sesion {
@@ -18,6 +27,7 @@ interface Sesion {
   paciente_id: string;
   paciente_nombre?: string;
   fecha?: string;
+  tipo?: string;
   diagnostico?: string;
   motivo?: string;
   notas?: string;
@@ -29,11 +39,20 @@ export default function SesionesPage() {
   const router = useRouter();
   const [sesiones, setSesiones] = useState<Sesion[]>([]);
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
+  const [historias, setHistorias] = useState<Historia[]>([]);
   const [cie10, setCie10] = useState<Array<{ codigo: string; descripcion: string }>>([]);
   const [pnfList, setPnfList] = useState<string[]>([]);
+  const [condiciones, setCondiciones] = useState<string[]>([]);
 
   const [search, setSearch] = useState("");
+  const [filterTipo, setFilterTipo] = useState("");
+  const [filterPatologia, setFilterPatologia] = useState("");
   const [filterPnf, setFilterPnf] = useState("");
+  const [filterTray, setFilterTray] = useState("");
+  const [filterSec, setFilterSec] = useState("");
+  const [filterAnio, setFilterAnio] = useState("");
+  const [filterDesde, setFilterDesde] = useState("");
+  const [filterHasta, setFilterHasta] = useState("");
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,6 +60,7 @@ export default function SesionesPage() {
   const [form, setForm] = useState({
     paciente_id: "",
     fecha: "",
+    tipo: "Sucesiva",
     diagnostico: "",
     motivo: "",
     notas: "",
@@ -51,18 +71,22 @@ export default function SesionesPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [sList, pList, cat] = await Promise.all([
+      const [sList, pList, hList, cat] = await Promise.all([
         apiFetch<Sesion[]>("/api/sesiones"),
         apiFetch<Paciente[]>("/api/pacientes"),
+        apiFetch<Historia[]>("/api/historias"),
         apiFetch<{
           cie10: Array<{ codigo: string; descripcion: string }>;
           pnf: string[];
+          condiciones_clinicas: string[];
         }>("/api/catalogs"),
       ]);
       setSesiones(sList);
       setPacientes(pList);
+      setHistorias(hList);
       setCie10(cat.cie10 || []);
       setPnfList(cat.pnf || []);
+      setCondiciones(cat.condiciones_clinicas || []);
     } finally {
       setLoading(false);
     }
@@ -78,20 +102,77 @@ export default function SesionesPage() {
     return m;
   }, [pacientes]);
 
+  const hcMap = useMemo(() => {
+    const m = new Map<string, Historia>();
+    historias.forEach((h) => {
+      if (h.paciente_id) m.set(h.paciente_id, h);
+    });
+    return m;
+  }, [historias]);
+
+  const seccionesDisponibles = useMemo(() => {
+    const s = new Set<string>();
+    pacientes.forEach((p) => {
+      if (p.seccion) s.add(p.seccion);
+    });
+    return Array.from(s).sort();
+  }, [pacientes]);
+
+  const aniosDisponibles = useMemo(() => {
+    const s = new Set<string>();
+    pacientes.forEach((p) => {
+      if (p.anio_academico) s.add(String(p.anio_academico).trim());
+    });
+    return Array.from(s).sort().reverse();
+  }, [pacientes]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sesiones.filter((s) => {
       const pac = pacMap.get(s.paciente_id);
-      if (filterPnf && (pac?.pnf || "") !== filterPnf) return false;
+      const hc = hcMap.get(s.paciente_id);
+      if (filterTipo && (s.tipo || "Sucesiva") !== filterTipo) return false;
+      if (filterPatologia && (hc?.condicion_clinica || "Sin especificar") !== filterPatologia) {
+        return false;
+      }
+      if (filterPnf === "__NONE__" && pac?.pnf) return false;
+      if (filterPnf && filterPnf !== "__NONE__" && (pac?.pnf || "") !== filterPnf) return false;
+      if (filterTray === "__NONE__" && pac?.trayecto) return false;
+      if (filterTray && filterTray !== "__NONE__" && (pac?.trayecto || "") !== filterTray) return false;
+      if (filterSec === "__NONE__" && pac?.seccion) return false;
+      if (filterSec && filterSec !== "__NONE__" && (pac?.seccion || "") !== filterSec) return false;
+      if (filterAnio === "__NONE__" && pac?.anio_academico) return false;
+      if (
+        filterAnio &&
+        filterAnio !== "__NONE__" &&
+        String(pac?.anio_academico || "").trim() !== filterAnio
+      ) {
+        return false;
+      }
+      if (filterDesde && (s.fecha || "") < filterDesde) return false;
+      if (filterHasta && (s.fecha || "") > filterHasta) return false;
       if (q) {
-        const text = `${s.paciente_nombre || pac?.nombre || ""} ${s.diagnostico || ""} ${
-          s.evolucion || s.notas || ""
-        }`.toLowerCase();
+        const text = `${s.paciente_nombre || pac?.nombre || ""} ${pac?.cedula || ""} ${
+          s.diagnostico || ""
+        } ${s.evolucion || s.notas || ""}`.toLowerCase();
         if (!text.includes(q)) return false;
       }
       return true;
     });
-  }, [sesiones, pacMap, search, filterPnf]);
+  }, [
+    sesiones,
+    pacMap,
+    hcMap,
+    search,
+    filterTipo,
+    filterPatologia,
+    filterPnf,
+    filterTray,
+    filterSec,
+    filterAnio,
+    filterDesde,
+    filterHasta,
+  ]);
 
   const uniquePatientsCount = useMemo(
     () => new Set(filtered.map((s) => s.paciente_id).filter(Boolean)).size,
@@ -162,28 +243,143 @@ export default function SesionesPage() {
       </div>
 
       {/* Filters */}
-      <div className="clinical-card p-4 mb-5 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar en bitácora por paciente, diagnóstico o nota..."
-            className="clinical-input w-full pl-10"
-          />
+      <div className="clinical-card p-4 mb-5 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar en bitácora por paciente, cédula, diagnóstico o nota…"
+              className="clinical-input w-full pl-10"
+            />
+          </div>
+          {(search ||
+            filterTipo ||
+            filterPatologia ||
+            filterPnf ||
+            filterTray ||
+            filterSec ||
+            filterAnio ||
+            filterDesde ||
+            filterHasta) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setFilterTipo("");
+                setFilterPatologia("");
+                setFilterPnf("");
+                setFilterTray("");
+                setFilterSec("");
+                setFilterAnio("");
+                setFilterDesde("");
+                setFilterHasta("");
+              }}
+              className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline"
+            >
+              Limpiar filtros
+            </button>
+          )}
         </div>
-        <select
-          value={filterPnf}
-          onChange={(e) => setFilterPnf(e.target.value)}
-          className="clinical-input text-xs"
-        >
-          <option value="">Todos los PNF</option>
-          {pnfList.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[var(--border-color)]">
+          <select
+            aria-label="Filtrar por Condición o Patología"
+            value={filterPatologia}
+            onChange={(e) => setFilterPatologia(e.target.value)}
+            className="clinical-input text-xs sm:col-span-2"
+          >
+            <option value="">Condición / Patología (IPX): Todas</option>
+            {condiciones.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por Tipo de Consulta"
+            value={filterTipo}
+            onChange={(e) => setFilterTipo(e.target.value)}
+            className="clinical-input text-xs"
+          >
+            <option value="">Tipo: Todos</option>
+            <option value="Primera vez">Primera vez</option>
+            <option value="Sucesiva">Sucesiva</option>
+          </select>
+          <select
+            aria-label="Filtrar por PNF"
+            value={filterPnf}
+            onChange={(e) => setFilterPnf(e.target.value)}
+            className="clinical-input text-xs"
+          >
+            <option value="">Todos los PNF</option>
+            <option value="__NONE__">Sin asignar</option>
+            {pnfList.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por Trayecto"
+            value={filterTray}
+            onChange={(e) => setFilterTray(e.target.value)}
+            className="clinical-input text-xs"
+          >
+            <option value="">Todos los Trayectos</option>
+            <option value="__NONE__">Sin asignar</option>
+            {["Trayecto I", "Trayecto II", "Trayecto III", "Trayecto IV", "Trayecto V"].map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por Sección"
+            value={filterSec}
+            onChange={(e) => setFilterSec(e.target.value)}
+            className="clinical-input text-xs"
+          >
+            <option value="">Todas las Secciones</option>
+            <option value="__NONE__">Sin asignar</option>
+            {seccionesDisponibles.map((s) => (
+              <option key={s} value={s}>
+                Sección {s}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por Año"
+            value={filterAnio}
+            onChange={(e) => setFilterAnio(e.target.value)}
+            className="clinical-input text-xs"
+          >
+            <option value="">Todos los Años</option>
+            <option value="__NONE__">Sin asignar</option>
+            {aniosDisponibles.map((a) => (
+              <option key={a} value={a}>
+                Año {a}
+              </option>
+            ))}
+          </select>
+          <div className="flex gap-2">
+            <input
+              type="date"
+              aria-label="Desde"
+              value={filterDesde}
+              onChange={(e) => setFilterDesde(e.target.value)}
+              className="clinical-input text-xs flex-1"
+            />
+            <input
+              type="date"
+              aria-label="Hasta"
+              value={filterHasta}
+              onChange={(e) => setFilterHasta(e.target.value)}
+              className="clinical-input text-xs flex-1"
+            />
+          </div>
+        </div>
       </div>
 
       {/* List */}
