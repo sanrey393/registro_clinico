@@ -69,6 +69,12 @@ export function AppShell({
   useEffect(() => {
     if (!loading && !user) {
       router.replace("/login");
+      const timer = setTimeout(() => {
+        if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+          window.location.replace("/login");
+        }
+      }, 350);
+      return () => clearTimeout(timer);
     }
   }, [loading, user, router]);
 
@@ -88,11 +94,17 @@ export function AppShell({
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)]">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] p-6 text-center">
         <div className="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
           <Activity className="w-5 h-5 animate-pulse text-[#0F766E]" />
-          <span>Cargando entorno clínico PSIQUE...</span>
+          <span>Cargando entorno clínico PSIQUE…</span>
         </div>
+        <Link
+          href="/login"
+          className="text-xs font-semibold text-[#2A72DE] hover:underline"
+        >
+          Ir a Iniciar Sesión →
+        </Link>
       </div>
     );
   }
@@ -139,8 +151,8 @@ export function AppShell({
               onClick={() => setMobileOpen(false)}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors border-l-[3px] ${
                 active
-                  ? "border-[#2DD4BF] bg-white/12 text-white"
-                  : "border-transparent text-slate-300 hover:bg-white/8 hover:text-white"
+                  ? "border-[#2DD4BF] bg-white/10 text-white"
+                  : "border-transparent text-slate-300 hover:bg-white/10 hover:text-white"
               }`}
             >
               <Icon
@@ -205,7 +217,7 @@ export function AppShell({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/60"
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative w-64 max-w-[80vw] h-full z-10">

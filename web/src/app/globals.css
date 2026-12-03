@@ -20,6 +20,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --bg-canvas: #0b1316;
   --bg-surface: #131f24;
   --bg-subtle: #192930;
@@ -44,42 +45,48 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-@layer components {
-  .clinical-card {
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-  }
+.clinical-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
 
-  .clinical-input {
-    background-color: var(--bg-surface);
-    border: 1.5px solid var(--border-input);
-    border-radius: 8px;
-    color: var(--text-primary);
-    font-size: 0.875rem;
-    padding: 0.5rem 0.75rem;
-    transition: border-color 150ms ease, box-shadow 150ms ease;
-  }
+.clinical-input {
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--border-input);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  padding: 0.5rem 0.75rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
 
-  .clinical-input:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(42, 114, 222, 0.14);
-  }
+.clinical-input.pl-10 {
+  padding-left: 2.5rem;
+}
 
-  .clinical-btn-primary {
-    background-color: var(--primary);
-    color: #ffffff;
-    font-weight: 600;
-    border-radius: 8px;
-    transition: background-color 150ms ease, transform 100ms ease;
-  }
+.clinical-input.pl-9 {
+  padding-left: 2.25rem;
+}
 
-  .clinical-btn-primary:hover {
-    background-color: var(--primary-hover);
-  }
+.clinical-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(42, 114, 222, 0.14);
+}
 
-  .clinical-btn-primary:active {
-    transform: scale(0.99);
-  }
+.clinical-btn-primary {
+  background-color: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 8px;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.clinical-btn-primary:hover {
+  background-color: var(--primary-hover);
+}
+
+.clinical-btn-primary:active {
+  transform: scale(0.99);
 }

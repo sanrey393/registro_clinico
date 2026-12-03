@@ -87,14 +87,22 @@ export async function apiFetch<T = unknown>(
       headers,
     });
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("psique-offline", { detail: false }));
+      try {
+        window.dispatchEvent(new CustomEvent("psique-offline", { detail: false }));
+      } catch {
+        // ignore on legacy browsers
+      }
     }
   } catch (netErr) {
     if (cacheKey) {
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("psique-offline", { detail: true }));
+          try {
+            window.dispatchEvent(new CustomEvent("psique-offline", { detail: true }));
+          } catch {
+            // ignore on legacy browsers
+          }
         }
         return JSON.parse(cached) as T;
       }
